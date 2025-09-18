@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Expense Tracker Dashboard</title>
+<link rel="stylesheet" href="styles.css?v=1">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+<!-- Navbar -->
+<div class="navbar">
+  <div class="brand">Expense Tracker</div>
+
+  <!-- Profile Section -->
+  <div class="profile-menu">
+    <div class="avatar" id="userAvatar">U</div>
+
+    <span class="username" id="username">Loading...</span>
+    <div class="dropdown">
+      <button onclick="openSettings()">Settings</button>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal">
+    <div class="modal-content">
+      <span class="close" onclick="closeSettings()">&times;</span>
+      <h2>Settings</h2>
+      <button onclick="logout()">🚪 Logout</button>
+      <button id="darkModeToggle">🌙 Toggle Dark Mode</button>
+    </div>
+  </div>
+</div>
+
+
+
+<!-- Dashboard Cards -->
+<div class="cards">
+    <div class="card income">
+        <h3>💰 Total Income</h3>
+        <p id="totalIncome">₹0</p>
+    </div>
+    <div class="card expense">
+        <h3>💸 Total Expenses</h3>
+        <p id="totalExpense">₹0</p>
+    </div>
+    <div class="card balance">
+        <h3>💹 Balance</h3>
+        <p id="balance">₹0</p>
+    </div>
+</div>
+
+<!-- Add Button -->
+<button class="add-btn" onclick="openModal()">➕ Add Transaction & Category</button>
+
+<!-- Modal Form -->
+<div class="modal" id="addModal">
+    <div class="modal-content">
+        <span class="close" onclick="closeModal()">&times;</span>
+        <h2>Add Transaction & Category</h2>
+        <form id="addForm">
+            <label>Amount</label>
+            <input type="number" name="amount" step="0.01" required>
+
+            <label>Type</label>
+            <select name="type" required>
+                <option value="expense">Expense</option>
+                <option value="income">Income</option>
+            </select>
+
+            <label>Category</label>
+            <input type="text" name="category_name" placeholder="Enter category name" required>
+
+            <label>Note</label>
+            <input type="text" name="note" placeholder="Optional note">
+
+            <label>Date</label>
+            <input type="date" name="date" required>
+
+            <button type="submit">✅ Add</button>
+        </form>
+    </div>
+</div>
+
+<!-- Transactions Table -->
+<h2>📜 Recent Transactions</h2>
+<table id="transactionsTable">
+    <thead>
+        <tr>
+            <th>ID</th>
+            <th>Amount</th>
+            <th>Type</th>
+            <th>Category</th>
+            <th>Note</th>
+            <th>Date</th>
+        </tr>
+    </thead>
+    <tbody></tbody>
+</table>
+
+<!-- Chart -->
+<h2>📊 Expense Breakdown</h2>
+<div class="chart-container">
+    <canvas id="expenseChart"></canvas>
+</div>
+
+
+<script>
+// Modal functions
+function openModal() { document.getElementById('addModal').style.display = 'block'; }
+function closeModal() { document.getElementById('addModal').style.display = 'none'; }
+
+// Logout
+function logout() {
+    fetch('../api/logout.php')
+    .then(() => window.location.href = 'index.html');
+}
+
+let chart;
+async function loadTransactions() {
+    const res = await fetch('../api/api.php?action=get_all');
+    const transactions = await res.json();
+
+    const tbody = document.querySelector('#transactionsTable tbody');
+    tbody.innerHTML = '';
+
+    let totalIncome = 0, totalExpense = 0;
+    let categoryData = {};
+
+    transactions.forEach(tx => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${tx.id}</td>
+            <td>₹${tx.amount}</td>
+            <td>${tx.type}</td>
+            <td><span class="category-badge">${getCategoryIcon(tx.category_name)} ${tx.category_name}</span></td>
+            <td>${tx.note || ''}</td>
+            <td>${tx.date}</td>
+        `;
+        tbody.appendChild(tr);
+
+        if(tx.type === 'income') totalIncome += parseFloat(tx.amount);
+        else {
+            totalExpense += parseFloat(tx.amount);
+            categoryData[tx.category_name] = (categoryData[tx.category_name] || 0) + parseFloat(tx.amount);
+        }
+    });
+
+    document.getElementById('totalIncome').textContent = `₹${totalIncome.toFixed(2)}`;
+    document.getElementById('totalExpense').textContent = `₹${totalExpense.toFixed(2)}`;
+    document.getElementById('balance').textContent = `₹${(totalIncome - totalExpense).toFixed(2)}`;
+
+    // Update Chart
+    updateChart(categoryData);
+}
+
+function getCategoryIcon(category){
+    const icons = {
+        "Food": "🍔",
+        "Travel": "🚗",
+        "Rent": "🏠",
+        "Salary": "💼",
+        "Entertainment": "🎉"
+    };
+    return icons[category] || "📌";
+}
+
+function updateChart(categoryData){
+    const ctx = document.getElementById('expenseChart').getContext('2d');
+    if(chart) chart.destroy();
+    chart = new Chart(ctx, {
+        type: 'pie',
+        data: {
+            labels: Object.keys(categoryData),
+            datasets: [{
+                data: Object.values(categoryData),
+                backgroundColor: ["#ff6384","#36a2eb","#ffcd56","#4bc0c0","#9966ff","#ff9f40"]
+            }]
+        }
+    });
+}
+
+// Handle Add form
+document.getElementById('addForm').onsubmit = async function(e){
+    e.preventDefault();
+    const formData = new FormData(this);
+    const res = await fetch('../api/api.php?action=add_both', { method: 'POST', body: formData });
+    const data = await res.json();
+    alert(data.message);
+    if(data.status==='success'){
+        loadTransactions();
+        this.reset();
+        closeModal();
+    }
+}
+
+// Initial load
+loadTransactions();
+</script>
+<script>
+// Load user profile
+async function loadUser() {
+    const res = await fetch('../api/api.php?action=get_user');
+    const user = await res.json();
+
+    if (user && user.name) {
+        document.getElementById("username").textContent = user.name;
+
+        // Avatar using initials fallback
+        const firstLetter = user.name.charAt(0).toUpperCase();
+        document.getElementById("userAvatar").textContent = firstLetter;
+    } else {
+        document.getElementById("username").textContent = "Guest";
+        document.getElementById("userAvatar").textContent = "G";
+    }
+}
+
+// Call it on page load
+loadUser();
+</script>
+<script>
+function openSettings() {
+  document.getElementById("settingsModal").style.display = "flex";
+}
+
+function closeSettings() {
+  document.getElementById("settingsModal").style.display = "none";
+}
+
+function logout() {
+  // Clear session (adjust as per backend)
+  fetch("../api/api.php?action=logout")
+    .then(() => {
+      window.location.href = "login.html";
+    });
+}
+
+// Dark Mode Toggle
+document.addEventListener("DOMContentLoaded", () => {
+  const darkModeBtn = document.getElementById("darkModeToggle");
+  
+  // Load saved mode
+  if (localStorage.getItem("darkMode") === "enabled") {
+    document.body.classList.add("dark-mode");
+  }
+
+  darkModeBtn.addEventListener("click", () => {
+    document.body.classList.toggle("dark-mode");
+
+    // Save preference
+    if (document.body.classList.contains("dark-mode")) {
+      localStorage.setItem("darkMode", "enabled");
+    } else {
+      localStorage.setItem("darkMode", "disabled");
+    }
+  });
+});
+</script>
+
+
+</body>
+</html>
